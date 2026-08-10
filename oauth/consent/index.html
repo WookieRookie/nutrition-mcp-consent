@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nutrition-mcp -- authorize access</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 32rem; margin: 4rem auto; padding: 0 1rem; color: #1a1a1a; }
+  .card { border: 1px solid #ddd; border-radius: 8px; padding: 1.5rem; }
+  h1 { font-size: 1.1rem; margin: 0 0 1rem; }
+  label { display: block; margin: 0.75rem 0 0.25rem; font-size: 0.9rem; }
+  input { width: 100%; padding: 0.5rem; box-sizing: border-box; font-size: 1rem; }
+  button { margin-top: 1.25rem; padding: 0.6rem 1.2rem; font-size: 1rem; cursor: pointer; }
+  .approve { background: #1a7f37; color: white; border: none; border-radius: 6px; }
+  .deny { background: none; border: 1px solid #999; border-radius: 6px; margin-left: 0.5rem; }
+  .error { color: #b3261e; font-size: 0.9rem; margin-top: 0.75rem; }
+  .muted { color: #666; font-size: 0.85rem; }
+</style>
+</head>
+<body>
+<div class="card" id="card"><p class="muted">Loading&hellip;</p></div>
+
+<script type="module">
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+
+const supabase = createClient('https://tfahmrtndvvzzjmrluxc.supabase.co', 'sb_publishable_y5kLj69E6pqaSjbKuAFLBw_qZfE8rdG')
+const card = document.getElementById('card')
+const authorizationId = new URLSearchParams(location.search).get('authorization_id')
+
+function render(html) { card.innerHTML = html }
+
+function renderError(msg) {
+  render('<p class="error">' + msg + '</p>')
+}
+
+async function renderLogin() {
+  render(`
+    <h1>Sign in to authorize access</h1>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password">
+    <div id="login-error" class="error"></div>
+    <button class="approve" id="signin">Sign in</button>
+  `)
+  document.getElementById('signin').addEventListener('click', async () => {
+    const email = document.getElementById('email').value
+    const password = document.getElementById('password').value
+    const { error } = await supabase.auth.signInWithPassword({ email, password })
+    if (error) {
+      document.getElementById('login-error').textContent = error.message
+      return
+    }
+    await renderConsent()
+  })
+}
+
+async function renderConsent() {
+  if (!authorizationId) {
+    renderError('Missing authorization_id -- this page was not reached via a real authorization request.')
+    return
+  }
+  const { data, error } = await supabase.auth.oauth.getAuthorizationDetails(authorizationId)
+  if (error) {
+    renderError('Could not load authorization details: ' + error.message)
+    return
+  }
+  const scopes = (data.scopes || []).map((s) => '<li>' + s + '</li>').join('')
+  render(`
+    <h1>${data.client_name || 'A client'} wants to access your nutrition data</h1>
+    <p class="muted">Requested scopes:</p>
+    <ul>${scopes}</ul>
+    <button class="approve" id="approve">Approve</button>
+    <button class="deny" id="deny">Deny</button>
+  `)
+  document.getElementById('approve').addEventListener('click', () => decide(true))
+  document.getElementById('deny').addEventListener('click', () => decide(false))
+}
+
+async function decide(approve) {
+  const fn = approve ? supabase.auth.oauth.approveAuthorization : supabase.auth.oauth.denyAuthorization
+  const { data, error } = await fn(authorizationId)
+  if (error) {
+    renderError((approve ? 'Approval' : 'Denial') + ' failed: ' + error.message)
+    return
+  }
+  location.href = data.redirect_url
+}
+
+const { data: { session } } = await supabase.auth.getSession()
+if (session) {
+  await renderConsent()
+} else {
+  await renderLogin()
+}
+</script>
+</body>
+</html>
