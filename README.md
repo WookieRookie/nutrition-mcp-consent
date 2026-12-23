@@ -10,3 +10,5 @@ Pages was chosen to avoid a new external account.
 
 Contains no secrets. The embedded key is the project's publishable key, which
 is meant to be public.
+
+Test, with no dependencies: `node --test`.
