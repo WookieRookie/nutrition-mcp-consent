@@ -29,8 +29,12 @@ const authorizationId = new URLSearchParams(location.search).get('authorization_
 
 function render(html) { card.innerHTML = html }
 
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';')
+}
+
 function renderError(msg) {
-  render('<p class="error">' + msg + '</p>')
+  render('<p class="error">' + escapeHtml(msg) + '</p>')
 }
 
 async function renderLogin() {
@@ -65,9 +69,17 @@ async function renderConsent() {
     renderError('Could not load authorization details: ' + error.message)
     return
   }
-  const scopes = (data.scopes || []).map((s) => '<li>' + s + '</li>').join('')
+  // Two response shapes. With an earlier approval on file, Supabase has already approved
+  // this request and returns only { redirect_url }; approving it again fails with
+  // "authorization request is no longer pending", so go straight back to the client.
+  if (!('authorization_id' in data)) {
+    render('<p class="muted">Already approved. Returning&hellip;</p>')
+    location.href = data.redirect_url
+    return
+  }
+  const scopes = (data.scope || '').split(' ').filter(Boolean).map((s) => '<li>' + escapeHtml(s) + '</li>').join('')
   render(`
-    <h1>${data.client_name || 'A client'} wants to access your nutrition data</h1>
+    <h1>${escapeHtml(data.client?.name || 'A client')} wants to access your nutrition data</h1>
     <p class="muted">Requested scopes:</p>
     <ul>${scopes}</ul>
     <button class="approve" id="approve">Approve</button>
